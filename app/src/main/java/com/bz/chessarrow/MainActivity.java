@@ -6,14 +6,28 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebChromeClient;
 import android.graphics.Color;
+import android.util.Base64;
+import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
 
 public class MainActivity extends Activity {
     private WebView webView;
+    private String overlayScript = "";
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(Color.BLACK);
         getWindow().setNavigationBarColor(Color.BLACK);
+        try {
+            InputStream in = getAssets().open("arrow.js");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+            in.close();
+            overlayScript = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+        } catch (Exception ignored) { }
+
         webView = new WebView(this);
         webView.setBackgroundColor(Color.BLACK);
         webView.getSettings().setJavaScriptEnabled(true);
@@ -32,25 +46,21 @@ public class MainActivity extends Activity {
     }
 
     private void injectOverlay() {
-        String js = "(function(){"
-          + "if(window.__chessArrowInstalled)return;window.__chessArrowInstalled=true;"
-          + "var script=document.createElement('script');"
-          + "script.src='file:///android_asset/arrow.js';"
-          + "script.onload=function(){window.__chessArrowReady=true;};"
-          + "document.documentElement.appendChild(script);"
-          + "})();";
-        webView.evaluateJavascript(js, null);
+        if (overlayScript.isEmpty()) return;
+        final String command = "try{(0,eval)(atob('" + overlayScript + "'));}catch(e){console.error('Chess Arrow injection',e);}";
+        webView.evaluateJavascript(command, null);
         webView.postDelayed(new Runnable() {
-            int tries=0;
+            int tries = 0;
             @Override public void run() {
-                if (tries++ < 20) {
-                    webView.evaluateJavascript("(function(){if(!document.getElementById('cb-arrow-btn')){"
-                      + "var s=document.createElement('script');s.src='file:///android_asset/arrow.js';"
-                      + "document.documentElement.appendChild(s);}})();", null);
-                    webView.postDelayed(this, 1500);
+                if (tries++ < 30) {
+                    webView.evaluateJavascript(
+                        "if(!document.getElementById('cb-arrow-btn')){" + command + "}",
+                        null
+                    );
+                    webView.postDelayed(this, 1200);
                 }
             }
-        }, 1200);
+        }, 1000);
     }
 
     @Override public void onBackPressed() {
